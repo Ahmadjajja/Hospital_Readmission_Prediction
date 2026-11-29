@@ -2,7 +2,7 @@
 
 CSCI 550, Montana State University. Authors: Muhammad Shehzore Hashmi, Ahmad Sultan, Akshay Kumar Dosapati.
 
-This repository accompanies Progress Report 2. It compares L2/L1 logistic regression, random forest and LightGBM across five seeds and two validation protocols. An unweighted logistic reference and constant-score baseline are included. Findings are historical benchmark results, not clinical validation.
+This repository accompanies Progress Reports 2 and 3. It compares L2/L1 logistic regression, random forest and LightGBM across five seeds and two validation protocols. An unweighted logistic reference and constant-score baseline are included. Findings are historical benchmark results, not clinical validation.
 
 ## Reproduce
 
@@ -16,6 +16,9 @@ python run_experiments.py
 python summarize.py
 python verify_results.py
 python generate_report_results.py
+# Report 3 analyses (patient-level design, weighted L2 and LightGBM)
+python report3_analyses.py
+python report3_summarize.py
 cd paper
 pdflatex -interaction=nonstopmode -halt-on-error report.tex
 bibtex report
@@ -35,11 +38,26 @@ The main run contains 500 candidate fits (10 partitions x 5 folds x 5 model vari
 - Eight numerical columns are standardized; other columns are one-hot encoded. Diagnoses use fixed clinical category rules.
 - GroupShuffleSplit holds out 20% of patients. StratifiedShuffleSplit holds out 20% of encounters in the diagnostic arm.
 - Seeds: 11, 23, 42, 67, 101. Five-fold StratifiedGroupKFold or StratifiedKFold inside the respective development partition.
-- All preprocessing, class weights and embedded L1 selection fit on training folds only. No resampling in these completed runs.
+- All preprocessing, class weights and embedded L1 selection fit on training folds only. The main run uses no resampling; SMOTENC is a separate Report 3 comparison.
 - Select candidate by mean validation AP; choose F1 threshold using selected candidate's out-of-fold development predictions.
 - Refit on development data, evaluate held-out data once. Record model-dependent selected settings and actual partition composition.
 - AP is sklearn average precision, not trapezoidal PR area.
 - Bootstrap: 1,000 patient-cluster replicates on prespecified patient holdout seed 42, identical clusters for all model comparisons. Intervals are conditional and exploratory; no multiple-comparison adjustment.
+
+## Report 3 analyses
+
+`report3_analyses.py` reuses the patient-level partitions, seeds and hyperparameters selected in the main run, so each analysis changes one factor. It needs the local prediction files written by `run_experiments.py`. Models: weighted L2 logistic regression (main baseline) and LightGBM.
+
+- Imbalance handling: class weights (main), no weighting, and SMOTENC (numeric columns standardized on development data, minority oversampled to 1:1, k=5, then encoded and fitted without weights).
+- Recalibration: Platt scaling and isotonic regression fitted on out-of-fold development predictions from the same five grouped folds, then applied to the test predictions. Calibration slope is the coefficient of a logistic regression of the outcome on the logit of the prediction.
+- Sensitivity: home discharges only (codes 1, 6, 8, both development and test restricted on the same partition); refit without `discharge_disposition_id`; main predictions re-scored with equal weight per test patient (all four models).
+- Subgroups: age band (<50, 50-69, 70+), gender, race (Hispanic, Asian, other and unknown pooled).
+- Permutation importance: each raw variable shuffled in the test set, three repeats per seed, drop in AP. A refit check asserts the refitted model reproduces the main-run predictions.
+- Seen/unseen breakdown: encounter-level test sets split into seen and unseen patients, and unseen further into repeat and single-encounter patients; patient-level test sets split into repeat and single-encounter patients.
+
+Runtime is about 3 to 7 minutes per seed on two cores. Seeds can run in parallel with `RUN_SEED=<n>`; `report3_summarize.py` merges the per-seed files. Only aggregate metrics and binned calibration curves are written; no record-level predictions are published.
+
+Reproducibility check (Nov. 2026): a fresh rerun of `run_experiments.py` reproduced all 60 Report 2 test results, selected settings and splits (largest absolute difference 1e-16), and `report3_analyses.py` reproduces every value in Tables IV to VI of Report 3. SMOTENC needs imbalanced-learn 0.14.2 with scikit-learn 1.8 (0.14.0 fails to import).
 
 ## Outputs
 
@@ -48,14 +66,16 @@ The main run contains 500 candidate fits (10 partitions x 5 folds x 5 model vari
 - `results/tuning_*.json`: actual candidate fold scores.
 - `results/predictions_*.csv.gz`, `partition_*.csv.gz`: generated locally; intentionally excluded from publication because they contain encounter-level records.
 - `results/bootstrap.csv`, `seen_unseen.csv`: conditional uncertainty and descriptive overlap diagnostics.
+- `results/report3_*.csv`: per-seed Report 3 results; `report3_table_*.csv` are the five-seed means and SDs used in the Report 3 tables; `report3_split_gap_by_seed.csv` gives the encounter-minus-patient AP gap for each seed (RQ2).
+- `figures/report3_calibration.*`, `figures/report3_importance.*`: Report 3 Figs. 3 and 4.
 - `figures/`: manuscript graphics, generated by `summarize.py`.
-- `paper/`: IEEEtran manuscript source, bibliography, and compiled PDF.
+- `paper/`: IEEEtran manuscript source, bibliography, and compiled PDF (Report 2); `paper/report3/`: Progress Report 3 manuscript.
 - `GROUP_WALKTHROUGH.md`: plain-language explanation and review questions.
 
 ## Status and limitations
 
-Completed: audit, repeated main comparison, unweighted reference, overlap diagnostics, bootstrap, calibration diagnostic.
-Planned: SMOTENC, calibration correction, discharge/transfer and patient-weighted sensitivity, SHAP, demographic subgroup analysis. No causal, fairness, prospective-deployment, or external-validation claims are supported. Same-patient overlap and different case mix cannot be disentangled causally by the two split arms.
+Completed: audit, repeated main comparison, unweighted reference, overlap diagnostics, bootstrap, calibration diagnostic (Report 2); seen/unseen and repeat/single breakdown, SMOTENC, Platt and isotonic recalibration, home-discharge, no-disposition and patient-weighted sensitivity, demographic subgroups, permutation importance (Report 3).
+Planned for the final paper: patient-bootstrap intervals for the seen/unseen and subgroup results, subgroup calibration after Platt scaling, SMOTENC at a 0.5 ratio. SHAP was replaced by permutation importance so both models are treated the same way. No causal, fairness, prospective-deployment, or external-validation claims are supported. Same-patient overlap and different case mix cannot be disentangled causally by the two split arms.
 
 The initial sparse random-forest timing pilot was interrupted before producing final test results. Forest inputs were converted to dense float32 for faster fitting, with the same forest settings and study design. The L1 search was narrowed from C={0.1,1} to C={0.01,0.1} for runtime before final test scoring; L2 retains C={0.1,1}. The final run is identified by the per-seed logs; pilot `run.log` is retained only locally for provenance.
 
