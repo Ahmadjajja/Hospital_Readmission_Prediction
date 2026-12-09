@@ -19,6 +19,11 @@ python generate_report_results.py
 # Report 3 analyses (patient-level design, weighted L2 and LightGBM)
 python report3_analyses.py
 python report3_summarize.py
+# Final report analyses
+python final_overlap_experiment.py      # controlled overlap experiment (needs only the data)
+python final_completion_analyses.py     # subgroup calibration after Platt scaling, SMOTENC at ratio 0.5
+python final_summarize.py               # patient bootstraps, final tables and Fig. final_overlap
+# Report 2 LaTeX manuscript (the final paper is paper/final/CSCI550_Final_Report.docx and .pdf)
 cd paper
 pdflatex -interaction=nonstopmode -halt-on-error report.tex
 bibtex report
@@ -59,6 +64,22 @@ Runtime is about 3 to 7 minutes per seed on two cores. Seeds can run in parallel
 
 Reproducibility check (Nov. 2026): a fresh rerun of `run_experiments.py` reproduced all 60 Report 2 test results, selected settings and splits (largest absolute difference 1e-16), and `report3_analyses.py` reproduces every value in Tables IV to VI of Report 3. SMOTENC needs imbalanced-learn 0.14.2 with scikit-learn 1.8 (0.14.0 fails to import).
 
+## Final report analyses
+
+`final_overlap_experiment.py` answers the question the Report 3 feedback raised: does it change a model's scores if other encounters of the *same test patients* are in the training data, with the test records, settings, training size and training composition held fixed? Per seed:
+
+1. Repeat patients (two or more eligible encounters) are shuffled and split in half. One encounter of each patient in the first half is held out as its test record; the rest are its *companions*. One encounter of each patient in the second half is discarded; the rest are *kept*.
+2. Patients from the two halves are matched exactly on (number of encounters, number of readmitted companion or kept encounters). Unmatched repeat patients join the shared base training data.
+3. 20% of single-encounter patients are held out as a negative-control test set; the rest join the base.
+4. SEEN training = base + target companions; UNSEEN training = base + kept encounters of the matched substitutes. Both have the same number of encounters, patients and positives (asserted in code); `results/final_table_overlap_balance.csv` compares their composition.
+5. L2 logistic regression (C=1), random forest (min leaf 5) and LightGBM (31 leaves), the settings selected most often in the main run, are fitted on each training set with the main-run preprocessing and scored on the same test records.
+
+`final_summarize.py` computes paired seen-minus-unseen differences on identical test records, with percentile 95% intervals from 1,000 bootstrap replicates (one test record per target patient, re-sampled within each seed and averaged over seeds). It also adds patient-cluster bootstrap intervals (1,000 replicates, five-seed means) to the seen/unseen breakdown (Table IV) and the subgroups (Table VI).
+
+`final_completion_analyses.py` reports calibration by age, gender and race after Platt scaling (observed/expected ratio, calibration slope, Brier score) and SMOTENC with sampling ratio 0.5, on the patient-level design with the main-run partitions and settings. It needs the local prediction files from `run_experiments.py`.
+
+Both analysis scripts accept `RUN_SEED=<n>` for parallel runs; `final_summarize.py` merges the per-seed files. Record-level predictions are written only to git-ignored local files.
+
 ## Outputs
 
 - `results/audit.json`, `missingness.csv`, `encounters_per_patient.csv`: completed audit.
@@ -67,15 +88,20 @@ Reproducibility check (Nov. 2026): a fresh rerun of `run_experiments.py` reprodu
 - `results/predictions_*.csv.gz`, `partition_*.csv.gz`: generated locally; intentionally excluded from publication because they contain encounter-level records.
 - `results/bootstrap.csv`, `seen_unseen.csv`: conditional uncertainty and descriptive overlap diagnostics.
 - `results/report3_*.csv`: per-seed Report 3 results; `report3_table_*.csv` are the five-seed means and SDs used in the Report 3 tables; `report3_split_gap_by_seed.csv` gives the encounter-minus-patient AP gap for each seed (RQ2).
-- `figures/report3_calibration.*`, `figures/report3_importance.*`: Report 3 Figs. 3 and 4.
+- `figures/report3_calibration.*`, `figures/report3_importance.*`: final paper Figs. 4 and 5 (Report 3 Figs. 3 and 4).
+- `results/final_overlap_metrics.csv`, `final_overlap_balance.csv`: per-seed controlled-experiment scores and training/test set composition; `final_table_overlap.csv` (paired differences with bootstrap intervals, final Table V and Fig. 3) and `final_table_overlap_balance.csv` (five-seed means).
+- `results/final_table_seen_unseen_ci.csv`, `final_table_subgroups_ci.csv`: patient-bootstrap intervals for final Tables IV and VII.
+- `results/final_subgroup_calibration.csv`, `final_table_subgroup_calibration.csv`: calibration by subgroup after Platt scaling (final Table VII); `final_smotenc_half.csv`, `final_table_smotenc_half.csv`: SMOTENC at ratio 0.5 (final Table VI).
+- `figures/final_overlap.*`: final Fig. 3.
 - `figures/`: manuscript graphics, generated by `summarize.py`.
-- `paper/`: IEEEtran manuscript source, bibliography, and compiled PDF (Report 2); `paper/report3/`: Progress Report 3 manuscript.
+- `paper/`: IEEEtran manuscript source, bibliography, and compiled PDF (Report 2); `paper/report3/`: Progress Report 3 manuscript; `paper/final/`: final paper (`CSCI550_Final_Report.docx` and `.pdf`), response-to-feedback memo, and contribution statement.
 - `GROUP_WALKTHROUGH.md`: plain-language explanation and review questions.
 
 ## Status and limitations
 
-Completed: audit, repeated main comparison, unweighted reference, overlap diagnostics, bootstrap, calibration diagnostic (Report 2); seen/unseen and repeat/single breakdown, SMOTENC, Platt and isotonic recalibration, home-discharge, no-disposition and patient-weighted sensitivity, demographic subgroups, permutation importance (Report 3).
-Planned for the final paper: patient-bootstrap intervals for the seen/unseen and subgroup results, subgroup calibration after Platt scaling, SMOTENC at a 0.5 ratio. SHAP was replaced by permutation importance so both models are treated the same way. No causal, fairness, prospective-deployment, or external-validation claims are supported. Same-patient overlap and different case mix cannot be disentangled causally by the two split arms.
+Completed: audit, repeated main comparison, unweighted reference, overlap diagnostics, bootstrap, calibration diagnostic (Report 2); seen/unseen and repeat/single breakdown, SMOTENC, Platt and isotonic recalibration, home-discharge, no-disposition and patient-weighted sensitivity, demographic subgroups, permutation importance (Report 3); controlled overlap experiment, patient-bootstrap intervals for the seen/unseen and subgroup results, subgroup calibration after Platt scaling, SMOTENC at a 0.5 ratio (final paper). SHAP was replaced by permutation importance so every model is treated the same way. No causal, fairness, prospective-deployment, or external-validation claims are supported. The seen/unseen breakdown is descriptive; the controlled experiment isolates overlap on fixed test records, but draws the held-out encounter at random (the data have no dates), trains on about 25% less data than the main run, and keeps settings fixed.
+
+Reproducibility check (Dec. 2026): the dataset was re-obtained (SHA-256 matches `results/audit.json`), `run_experiments.py` was rerun from scratch, and `verify_results.py` passed against the committed metrics; the final-report scripts were then run as listed above. `final_summarize.py` is deterministic (bootstrap seed 2026).
 
 The initial sparse random-forest timing pilot was interrupted before producing final test results. Forest inputs were converted to dense float32 for faster fitting, with the same forest settings and study design. The L1 search was narrowed from C={0.1,1} to C={0.01,0.1} for runtime before final test scoring; L2 retains C={0.1,1}. The final run is identified by the per-seed logs; pilot `run.log` is retained only locally for provenance.
 

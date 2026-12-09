@@ -9,3 +9,6 @@ paper/build.log
 .DS_Store
 results/predictions_*.csv.gz
 results/partition_*.csv.gz
+logs/
+results/final_overlap_preds_*.npz
+results/final_*_[0-9]*.csv
