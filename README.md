@@ -66,7 +66,7 @@ You will see some `FutureWarning` messages from scikit-learn. They are harmless.
 - Anything the model learns (scaling, encoding, class weights, oversampling, calibration) is fitted on training data only.
 - Seeds are 11, 23, 42, 67 and 101. Confidence intervals come from 1,000 bootstrap samples of patients.
 
-**The controlled overlap experiment** (`final_overlap_experiment.py`) was added after feedback on Progress Report 3. It keeps the test records, the model settings, and the size and make-up of the training set the same, and changes only one thing: whether the test patients' other visits are in the training data. We pair each test patient with a matched patient (same number of visits and readmissions), so the two training sets are identical in size and very similar in content. A group of single-visit patients acts as a control and should show no difference, and it doesn't.
+**The controlled overlap experiment** (`final_overlap_experiment.py`) was added after feedback on Progress Report 3. It keeps the test records, the model settings, and the size and make-up of the training set the same, and changes only one thing: whether the test patients' other visits are in the training data. We pair each test patient with a matched patient (same number of visits and readmissions), so the two training sets are identical in size and very similar in content. A group of single-visit patients acts as a control and should show no difference, and it doesn't. Because the data have no visit dates, the held-out visit is picked at random, and the models rank these test visits close to chance, so the experiment rules out memorization rather than every possible overlap effect.
 
 ## What's in the repo
 
